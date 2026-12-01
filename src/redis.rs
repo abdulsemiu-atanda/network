@@ -1,4 +1,4 @@
-use redis::{Commands, Connection};
+use redis::{Commands, Connection, ExistenceCheck, SetExpiry, SetOptions};
 
 use super::errors::NetworkError;
 
@@ -34,6 +34,22 @@ impl RedisClient {
     let expiry = validated_expiry(expiry)?;
 
     Ok(self.connection.set_ex(self.redis_key(key), value, expiry)?)
+  }
+
+  /// Inserts a value only if the key does not already exist, returning whether it was inserted.
+  /// Expiry follows the same rules as [`RedisClient::insert`].
+  ///
+  /// The existence check and the write are a single `SET NX`, so when several callers race for the
+  /// same key exactly one of them gets `true`. Calling [`RedisClient::retrieve`] and then
+  /// [`RedisClient::insert`] gives no such guarantee, which matters when the key guards something
+  /// that must happen at most once, such as accepting a request nonce or taking a lock.
+  pub fn insert_if_absent(&mut self, key: &str, value: &str, expiry: Option<u64>) -> Result<bool, NetworkError> {
+    let options = SetOptions::default()
+      .conditional_set(ExistenceCheck::NX)
+      .with_expiration(SetExpiry::EX(validated_expiry(expiry)?));
+    let inserted: Option<String> = self.connection.set_options(self.redis_key(key), value, options)?;
+
+    Ok(inserted.is_some())
   }
 
   /// Deletes a key from Redis.

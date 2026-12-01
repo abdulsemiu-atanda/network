@@ -29,7 +29,7 @@ matching feature is enabled:
 
 ## Validation errors
 
-Input validation is represented with `NetworkError::InvalidInput`. For example, Redis insert rejects `expiry == 0`.
+Input validation is represented with `NetworkError::InvalidInput`. For example, Redis `insert` and `insert_if_absent` reject `expiry == 0`.
 
 ## Forward compatibility
 
