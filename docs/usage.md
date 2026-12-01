@@ -73,6 +73,26 @@ fn cache_value(connection: redis::Connection) -> Result<(), NetworkError> {
 
 When `expiry` is `None`, Redis inserts default to a 600-second TTL.
 
+### Insert only if absent
+
+`insert_if_absent` writes the value only when the key does not exist yet, and returns whether it did.
+The check and the write are a single `SET NX`, so when concurrent callers race for the same key
+exactly one of them gets `true`. Use it instead of `retrieve` followed by `insert` whenever the key
+guards something that must happen at most once, such as accepting a request nonce:
+
+```rust
+use network::errors::NetworkError;
+use network::redis::RedisClient;
+
+fn accept_nonce(connection: redis::Connection, nonce: &str) -> Result<bool, NetworkError> {
+  let mut redis = RedisClient::new(connection, "app:nonces".to_string());
+
+  redis.insert_if_absent(nonce, "seen", Some(300))
+}
+```
+
+Expiry follows the same rules as `insert`.
+
 ## HTTP requests
 
 The `http` feature is enabled by default. If you disable default features, re-enable it explicitly:

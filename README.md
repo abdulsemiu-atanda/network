@@ -40,7 +40,7 @@ The default feature set enables only `http`.
 ## Module overview
 
 - `database`: Diesel `r2d2` pool helpers for Postgres connections. Requires the `database` feature.
-- `redis`: namespaced Redis get/set/delete operations. Requires the `keystore` feature.
+- `redis`: namespaced Redis get/set/delete operations, including an atomic insert-if-absent. Requires the `keystore` feature.
 - `http`: async REST wrapper around `reqwest::Client`. Enabled by default through the `http` feature.
 - `spec_helpers`: test-oriented database helpers that create pools whose checked out connections begin a test transaction automatically. Requires the `spec` feature.
 - `errors`: shared error enums used by all modules.
@@ -99,6 +99,7 @@ fn cache_example(connection: redis::Connection) -> Result<(), network::errors::N
 	let mut client = RedisClient::new(connection, "app".to_string());
 	client.insert("session-1", "active", Some(300))?;
 	let _value = client.retrieve("session-1")?;
+	let _first_use = client.insert_if_absent("nonce-1", "seen", Some(300))?;
 	client.delete("session-1")?;
 	Ok(())
 }
