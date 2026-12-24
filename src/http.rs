@@ -3,6 +3,11 @@ use serde::Serialize;
 
 use super::errors::NetworkError;
 
+struct BasicAuth {
+  username: String,
+  password: String,
+}
+
 /// Minimal REST client wrapper built on top of `reqwest::Client`.
 ///
 /// `base_url` and endpoint paths are normalized so callers can pass values with
@@ -12,6 +17,7 @@ pub struct RestClient {
   pub base_url: String,
   /// Underlying `reqwest` client used to execute requests.
   pub client: Client,
+  credentials: Option<BasicAuth>,
 }
 
 impl RestClient {
@@ -23,10 +29,29 @@ impl RestClient {
         .user_agent(user_agent)
         .build()
         .unwrap_or(Client::new()),
+      credentials: None,
     }
   }
 
+  /// Basic auth against a password-only upstream, which is how Faktory guards its Web UI:
+  /// the username is ignored, only the password is checked.
+  pub fn with_credentials(self, password: String) -> Self {
+    self.with_basic_auth(String::new(), password)
+  }
+
+  /// Sends HTTP basic auth on every request.
+  pub fn with_basic_auth(mut self, username: String, password: String) -> Self {
+    self.credentials = Some(BasicAuth { username, password });
+
+    self
+  }
+
   fn request_with_headers(&self, request: RequestBuilder, headers: Option<HeaderMap>) -> RequestBuilder {
+    let request = match &self.credentials {
+      Some(BasicAuth { username, password }) => request.basic_auth(username, Some(password)),
+      None => request,
+    };
+
     if let Some(headers) = headers {
       request.headers(headers)
     } else {
@@ -276,5 +301,21 @@ mod tests {
 
     assert_eq!(response.status(), 204);
     delete_mock.assert();
+  }
+
+  #[tokio::test]
+  async fn with_credentials_sends_password_only_basic_auth() {
+    let server = MockServer::start();
+    // base64 of ":secret"
+    let get_mock = server.mock(|when, then| {
+      when.method(GET).path("/").header("authorization", "Basic OnNlY3JldA==");
+      then.status(200);
+    });
+
+    let client = RestClient::new(server.base_url(), "network-tests".to_string()).with_credentials("secret".into());
+    let response = client.get("", None).await.expect("get request should succeed");
+
+    assert_eq!(response.status(), 200);
+    get_mock.assert();
   }
 }
