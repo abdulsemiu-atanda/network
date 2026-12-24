@@ -23,6 +23,8 @@ pub mod database;
 pub mod errors;
 #[cfg(feature = "http")]
 pub mod http;
+#[cfg(feature = "http")]
+pub use reqwest::Method;
 pub use reqwest::header;
 #[cfg(feature = "keystore")]
 pub mod redis;

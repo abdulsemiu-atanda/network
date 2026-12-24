@@ -137,6 +137,20 @@ impl RestClient {
   pub async fn delete(&self, endpoint: &str, headers: Option<HeaderMap>) -> Result<Response, NetworkError> {
     self.send_request(Method::DELETE, endpoint, headers).await
   }
+
+  /// Relays a request as it arrived, with any method and a raw body, for proxying.
+  pub async fn forward(
+    &self,
+    method: Method,
+    endpoint: &str,
+    headers: Option<HeaderMap>,
+    body: Vec<u8>,
+  ) -> Result<Response, NetworkError> {
+    let url = self.build_url(endpoint);
+    let request = self.request_with_headers(self.client.request(method, url).body(body), headers);
+
+    Ok(request.send().await?)
+  }
 }
 
 #[cfg(test)]
@@ -301,6 +315,40 @@ mod tests {
 
     assert_eq!(response.status(), 204);
     delete_mock.assert();
+  }
+
+  #[tokio::test]
+  async fn forward_relays_method_and_raw_body() {
+    let server = MockServer::start();
+    let forward_mock = server.mock(|when, then| {
+      when
+        .method(POST)
+        .path("/retries")
+        .query_param("page", "2")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("action=retry");
+      then.status(200).body("retried");
+    });
+
+    let mut headers = HeaderMap::new();
+    headers.insert(
+      HeaderName::from_static("content-type"),
+      HeaderValue::from_static("application/x-www-form-urlencoded"),
+    );
+
+    let client = RestClient::new(server.base_url(), "network-tests".to_string());
+    let response = client
+      .forward(
+        reqwest::Method::POST,
+        "retries?page=2",
+        Some(headers),
+        b"action=retry".to_vec(),
+      )
+      .await
+      .expect("forward request should succeed");
+
+    assert_eq!(response.status(), 200);
+    forward_mock.assert();
   }
 
   #[tokio::test]
